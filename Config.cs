@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using InventorySystem.Items;
 using MapGeneration;
 
 namespace SCP1162
@@ -11,11 +12,11 @@ namespace SCP1162
         [Description("The chance of rolling a loss")]
         public double LossChance { get; set; } = 0.15;
 
-        [Description("Whether a player should take damage or die when gambling with nothing.")]
-        public bool DamageOnHand { get; set; } = false;
+        [Description("Wether a player who gambles with no item should lose a body part (i.e. Right Lung, Heart, Appendex, ect.")]
+        public bool loseBodyParts { get; set; } = true;
         
-        [Description("How much damage to deal when gambling with nothing and DamageOnHand is true.")]
-        public float DamageAmount { get; set; } = 50f;
+        [Description("the chance of getting a fimiliar keycard")]
+        public double KeycardChance { get; set; } = 0.15;
 
         [Description("Pool of all possible items to be awareded.")]
         public ItemType[]? Pool { get; set; } =

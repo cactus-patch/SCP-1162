@@ -1,9 +1,10 @@
 using AdminToys;
 using CustomPlayerEffects;
 using InventorySystem;
+using InventorySystem.Items;
 using LabApi.Events.Arguments.PlayerEvents;
 using LabApi.Features.Wrappers;
-using LabApi.Loader.Features.Plugins;
+using MEC;
 using PlayerRoles;
 using UnityEngine;
 using YamlDotNet.Serialization;
@@ -17,6 +18,16 @@ using Server = LabApi.Events.Handlers.ServerEvents;
 
 namespace SCP1162
 {
+    public enum Organs
+    {
+        Heart,
+        Hands,
+        Liver,
+        Kidney,
+        Appendix,
+        
+    }
+    
     public class EventHandler
     {
         private static Config _config => Scp1162.Instance.Config;
@@ -36,7 +47,7 @@ namespace SCP1162
             _visible.Destroy();
         }
         
-        private static readonly ItemType[] Fallback =
+        private readonly static ItemType[] Fallback =
         [
             ItemType.KeycardJanitor,
             ItemType.KeycardZoneManager,
@@ -62,7 +73,46 @@ namespace SCP1162
             ItemType.Flashlight,
             ItemType.Radio,
         ];
+
+        /// <summary>
+        /// I didn't know what to name it but this is the strings to use when someone receives a "familiar" keycard
+        /// </summary>
+        internal static FamiliarKeycard[] baseRules =
+        [
+            new() {hint = "Wait. This Keycard looks familiar", isValid = true},
+            new() {hint = $"Why does the {0} have my name on it?", isValid = true},
+            new() {hint = "I dont remember ever having this Keycard", isValid = true},
+            new() {hint = $"Was I a {0} before this?" , isValid = true}, // Meant for D-class finding a Facility card (excludes O5 card and Chaos card)
+            new() {hint = "The O5 council lied to me", isValid = true},
+            new() {hint = "THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED", isValid = true}, // this should be very quick
+        ];
         
+        private Dictionary<Player, FamiliarKeycard[]> _playerRules = new();
+
+        private readonly string[] stealsYourLiver =
+        [
+            // Heart
+            "After taking your hand out of SCP-1162 you notice its harder to breath",
+            "You remove your hand from SCP-1162 and notice you are light headed",
+            "You reach into SCP-1162 and feel your heart stop...",
+            // Lung
+            "You take your hand out of SCP-1162 and notice its harder to breath",
+            "temp_Lung_2",
+            "temp_Lung_3",
+            // Liver
+            "temp_Liver_1",
+            "temp_Liver_2",
+            "temp_Liver_3",
+            // Kidney
+            "temp_Kidney_1",
+            "temp_Kidney_2",
+            "temp_Kidney_3",
+            // Appendix
+            "temp_Appendix_1",
+            "temp_Appendix_2",
+            "temp_Appendix_3"
+        ];
+
         private readonly ItemType[] _pool = _config.Pool ?? Fallback;
         [YamlIgnore] private readonly Random _rng = new();
 
@@ -96,13 +146,23 @@ namespace SCP1162
             _visible.Parent = room.Transform;
             _visible.Color = new Color(0, 0, 0);
             _visible.Flags = PrimitiveFlags.Visible;
-            _visible.Type = PrimitiveType.Sphere;
+            _visible.Type = PrimitiveToyType.Sphere;
             _visible.IsStatic = true;
             
             _interactable.Spawn();
             _visible.Spawn();
         }
 
+        private FamiliarKeycard[] GetRules(Player player)
+        {
+            if(!_playerRules.TryGetValue(player, out FamiliarKeycard[]? rules))
+            {
+                rules = (FamiliarKeycard[])baseRules.Clone();
+                _playerRules[player] = rules;
+            }
+            return rules;
+        }
+        
         private void OnPlayerUsedToy(PlayerInteractedToyEventArgs ev)
         {
             if (ev.Interactable == _interactable)
@@ -119,13 +179,13 @@ namespace SCP1162
                 {
                     if (item == null)
                     {
-                        if (_config.DamageOnHand)
+                        if (_config.loseBodyParts)
                         {
-                            player.Damage(_config.DamageAmount, null, armorPenetration: 100);
+                            NullGamble(player);
                         }
                         else
                         {
-                            player.EnableEffect<SeveredHands>(duration: 100f);
+                            player.EnableEffect<SeveredHands>();
                             player.SendHint("You insert your hands into SCP-1162 and lose feeling in them.", 10f);
                             player.SendHitMarker(2f);  
                         }
@@ -173,6 +233,90 @@ namespace SCP1162
             player.AddItem(newItem.Type);
             player.SendHint($"You got {Utils.GetItemName(_pool[_temp])} from SCP-1162", 7.5f);
             player.CurrentItem = newItem;
+        }
+
+        /// <summary>
+        /// When a player gambles without an item
+        /// </summary>
+        /// <param name="player"></param>
+        private void NullGamble(Player player)
+        {
+            var punishment = _rng.Next(Enum.GetNames(typeof(Organs)).Length);
+            var text = stealsYourLiver[_rng.Next(1, 4) * punishment];
+            player.SendHint(text);
+            switch (punishment)
+            {
+                case 0:
+                    player.EnableEffect<Bleeding>(duration: 100f);
+                    Timing.CallDelayed(10f, () => player.Kill("You are Heartless (pun intended :])"));
+                    break;
+                case 1:
+                    player.EnableEffect<Exhausted>();
+                    break;
+                case 2:
+                    Timing.CallDelayed(25f, () => player.EnableEffect<Poisoned>());
+                    break;
+                case 3:
+                case 4:
+                    break;
+                    
+            }
+        }
+
+        /// <summary>
+        ///  When a player gambles and gets a familiar Item (Keycard)
+        /// </summary>
+        /// <param name="player"></param>
+        /// <param name="item"></param>
+        private void familiarGamble(Player player, Item item)
+        {
+            int numValid;
+            FamiliarKeycard[] rules = GetRules(player);
+            // Just to double-check if it's a keycard because I'm kinda stupid sometimes
+            if (item is not KeycardItem || Utils.isFacilityCard(item.Type))
+            {
+                Logger.Error($"{item} is not a KeycardItem and thus can not be used");
+                return;
+            }
+
+            string keycardName = Utils.GetItemName(item.Type);
+            switch (item.Type)
+            {
+                case ItemType.KeycardChaosInsurgency:
+                    rules[0].isValid = false;
+                    rules[1].isValid = true;
+                    rules[2].isValid = false;
+                    rules[3].isValid = true;
+                    rules[4].isValid = false;
+                    numValid = rules.Count(x => x.isValid);
+                    break;
+                case ItemType.KeycardJanitor:
+                case ItemType.KeycardScientist:
+                case ItemType.KeycardResearchCoordinator:
+                case ItemType.KeycardZoneManager:
+                case ItemType.KeycardGuard:
+                case ItemType.KeycardMTFPrivate:
+                case ItemType.KeycardContainmentEngineer:
+                case ItemType.KeycardMTFOperative:
+                case ItemType.KeycardMTFCaptain:
+                case ItemType.KeycardFacilityManager:
+                    rules[0].isValid = true;
+                    rules[1].isValid = true;
+                    rules[2].isValid = true;
+                    rules[3].isValid = true;
+                    rules[4].isValid = true;
+                    numValid = rules.Count(x => x.isValid);
+                    break;
+                default:
+                    Logger.Warn($"Item {item.Type} was passed into familiarGamble() [line: 271 | SCP1162/EventHandler.cs]");
+                    break;
+            }
+            
+        }
+
+        private bool ColaCheck(Player player)
+        {
+            if(player.Inventory.UserInventory.Items.ContainsValue(ItemBase.))
         }
     }
 }
