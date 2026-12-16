@@ -1,3 +1,4 @@
+using LabApi.Events.CustomHandlers;
 using LabApi.Features;
 using LabApi.Loader;
 using LabApi.Loader.Features.Plugins;
@@ -16,24 +17,18 @@ namespace SCP1162
         public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
 
         public Config Config { get; private set; } = null!;
-        private EventHandler? _eventHandler = null!;
+        private EventHandler _eventHandler = null!;
 
 
         public override void Enable()
         {
             Instance = this;
-            _eventHandler = new EventHandler();
-        }
-
-        public override void LoadConfigs()
-        {
-            Config = this.TryLoadConfig("config.yml", out Config? _) ? Config : new Config();
-            base.LoadConfigs();
+            CustomHandlersManager.RegisterEventsHandler(_eventHandler);
         }
 
         public override void Disable()
         {
-            _eventHandler = null;
+            CustomHandlersManager.UnregisterEventsHandler(_eventHandler);
             Instance = null;
         }
     }

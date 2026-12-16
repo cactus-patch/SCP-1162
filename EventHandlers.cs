@@ -3,6 +3,7 @@ using CustomPlayerEffects;
 using InventorySystem;
 using InventorySystem.Items;
 using LabApi.Events.Arguments.PlayerEvents;
+using LabApi.Events.CustomHandlers;
 using LabApi.Features.Wrappers;
 using MEC;
 using PlayerRoles;
@@ -14,7 +15,6 @@ using Player = LabApi.Features.Wrappers.Player;
 using PrimitiveObjectToy = LabApi.Features.Wrappers.PrimitiveObjectToy;
 using Random = System.Random;
 using Room = LabApi.Features.Wrappers.Room;
-using Scp207 = InventorySystem.Items.Usables.Scp207;
 using Server = LabApi.Events.Handlers.ServerEvents;
 
 namespace SCP1162
@@ -29,7 +29,7 @@ namespace SCP1162
         
     }
     
-    public class EventHandler
+    public class EventHandler : CustomEventsHandler
     {
         private static Config _config => Scp1162.Instance.Config;
 
@@ -45,7 +45,7 @@ namespace SCP1162
             Interact.InteractedToy -= OnPlayerUsedToy;
 
             _interactable?.Destroy();
-            _visible.Destroy();
+            _visible?.Destroy();
         }
         
         private readonly static ItemType[] Fallback =
@@ -78,7 +78,7 @@ namespace SCP1162
         /// <summary>
         /// I didn't know what to name it, but this is the strings to use when someone receives a "familiar" keycard
         /// </summary>
-        private static readonly FamiliarKeycard[] BaseRules =
+        private readonly static FamiliarKeycard[] BaseRules =
         [
             new() {hint = "Wait. This Keycard looks familiar", isValid = true},
             new() {hint = "Why does the {0} have my name on it?", isValid = true},
@@ -237,9 +237,16 @@ namespace SCP1162
             // ReSharper disable once InconsistentNaming
             var _temp = _rng.Next(0, _pool.Length);
             Item newItem = player.AddItem(_pool[_temp])!;
-            if (newItem is KeycardItem keycard)
+            if (newItem is KeycardItem keycard && _rng.NextDouble() > _config.KeycardChance)
             {
                 familiarGamble(player, keycard);
+            }
+            
+            if (newItem.Type == ItemType.SCP207 || newItem.Type == ItemType.AntiSCP207 && ColaCheck(player))
+            {
+                Gamble(player);
+                // The chances of this SOF is so small I could win the lottery before it (should) happen
+                return;
             }
             
             player.AddItem(newItem.Type);
@@ -322,15 +329,11 @@ namespace SCP1162
             player.SendHint(string.Format(rules[_rng.Next(numValid)].hint, keycardName));
         }
 
-        public bool ColaCheck(Player player)
+        private bool ColaCheck(Player player)
         {
             InventoryItemLoader.TryGetItem(ItemType.SCP207, out ItemBase? HasCola);
             InventoryItemLoader.TryGetItem(ItemType.AntiSCP207, out ItemBase? HasAntiCola);
-            if (player.Inventory.UserInventory.Items.ContainsValue(HasCola) || player.Inventory.UserInventory.Items.ContainsValue(HasAntiCola))
-            {
-                return true;
-            }
-            return false;
+            return player.Inventory.UserInventory.Items.ContainsValue(HasCola) || player.Inventory.UserInventory.Items.ContainsValue(HasAntiCola);
         }
     }
 }
