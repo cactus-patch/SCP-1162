@@ -16,7 +16,7 @@ namespace SCP1162
         public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
 
         public Config Config { get; private set; } = null!;
-        private EventHandler _eventHandler = null!;
+        private EventHandler? _eventHandler = null!;
 
 
         public override void Enable()
@@ -28,7 +28,6 @@ namespace SCP1162
         public override void LoadConfigs()
         {
             Config = this.TryLoadConfig("config.yml", out Config? _) ? Config : new Config();
-
             base.LoadConfigs();
         }
 

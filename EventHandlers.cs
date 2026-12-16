@@ -14,6 +14,7 @@ using Player = LabApi.Features.Wrappers.Player;
 using PrimitiveObjectToy = LabApi.Features.Wrappers.PrimitiveObjectToy;
 using Random = System.Random;
 using Room = LabApi.Features.Wrappers.Room;
+using Scp207 = InventorySystem.Items.Usables.Scp207;
 using Server = LabApi.Events.Handlers.ServerEvents;
 
 namespace SCP1162
@@ -75,14 +76,14 @@ namespace SCP1162
         ];
 
         /// <summary>
-        /// I didn't know what to name it but this is the strings to use when someone receives a "familiar" keycard
+        /// I didn't know what to name it, but this is the strings to use when someone receives a "familiar" keycard
         /// </summary>
-        internal static FamiliarKeycard[] baseRules =
+        private static readonly FamiliarKeycard[] BaseRules =
         [
             new() {hint = "Wait. This Keycard looks familiar", isValid = true},
-            new() {hint = $"Why does the {0} have my name on it?", isValid = true},
+            new() {hint = "Why does the {0} have my name on it?", isValid = true},
             new() {hint = "I dont remember ever having this Keycard", isValid = true},
-            new() {hint = $"Was I a {0} before this?" , isValid = true}, // Meant for D-class finding a Facility card (excludes O5 card and Chaos card)
+            new() {hint = "Was I a {0} before this?" , isValid = true}, // Meant for D-class finding a Facility card (excludes O5 card and Chaos card)
             new() {hint = "The O5 council lied to me", isValid = true},
             new() {hint = "THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED THEY LIED", isValid = true}, // this should be very quick
         ];
@@ -117,7 +118,7 @@ namespace SCP1162
         [YamlIgnore] private readonly Random _rng = new();
 
         private InteractableToy? _interactable;
-        private PrimitiveObjectToy _visible;
+        private PrimitiveObjectToy? _visible;
 
         private void OnRoundStarted()
         {
@@ -127,19 +128,26 @@ namespace SCP1162
             Vector3 scale = new(2f, _config.Vertical, 2f);
             
             _interactable = InteractableToy.Create(room.Transform);
+            if (_interactable is null)
+            {
+                Logger.Error("Interactable is null");
+                return;
+            }
             _interactable.Position = position;
             _interactable.Rotation = rotation;
             _interactable.Scale = scale;
             _interactable.IsStatic = true;
             _interactable.InteractionDuration = 0.5f;
 
-            if (_interactable is null)
+            
+
+            // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
+            _visible = PrimitiveObjectToy.Create(room.Transform);
+            if (_visible is null)
             {
-                Logger.Error("Interactable is null");
+                Logger.Error("_visible (The black part of 1162) was null!");
                 return;
             }
-
-            _visible = PrimitiveObjectToy.Create(room.Transform);
             _visible.Position = position + new Vector3(0, .2f ,0);
             _visible.Rotation = rotation;
             _visible.Scale = scale;
@@ -157,7 +165,7 @@ namespace SCP1162
         {
             if(!_playerRules.TryGetValue(player, out FamiliarKeycard[]? rules))
             {
-                rules = (FamiliarKeycard[])baseRules.Clone();
+                rules = (FamiliarKeycard[])BaseRules.Clone();
                 _playerRules[player] = rules;
             }
             return rules;
@@ -228,7 +236,11 @@ namespace SCP1162
             }
             // ReSharper disable once InconsistentNaming
             var _temp = _rng.Next(0, _pool.Length);
-            Item newItem = player.AddItem(_pool[_temp]);
+            Item newItem = player.AddItem(_pool[_temp])!;
+            if (newItem is KeycardItem keycard)
+            {
+                familiarGamble(player, keycard);
+            }
             
             player.AddItem(newItem.Type);
             player.SendHint($"You got {Utils.GetItemName(_pool[_temp])} from SCP-1162", 7.5f);
@@ -266,14 +278,14 @@ namespace SCP1162
         /// <summary>
         ///  When a player gambles and gets a familiar Item (Keycard)
         /// </summary>
-        /// <param name="player"></param>
-        /// <param name="item"></param>
+        /// <param name="player">The Player whom the card "belongs" to.</param>
+        /// <param name="item">Must be a <see cref = "KeycardItem"/> for the player to recognize it.</param>
         private void familiarGamble(Player player, Item item)
         {
-            int numValid;
+            int numValid = 0;
             FamiliarKeycard[] rules = GetRules(player);
             // Just to double-check if it's a keycard because I'm kinda stupid sometimes
-            if (item is not KeycardItem || Utils.isFacilityCard(item.Type))
+            if (item is not KeycardItem || !Utils.isFacilityCard(item.Type))
             {
                 Logger.Error($"{item} is not a KeycardItem and thus can not be used");
                 return;
@@ -300,23 +312,25 @@ namespace SCP1162
                 case ItemType.KeycardMTFOperative:
                 case ItemType.KeycardMTFCaptain:
                 case ItemType.KeycardFacilityManager:
-                    rules[0].isValid = true;
-                    rules[1].isValid = true;
-                    rules[2].isValid = true;
-                    rules[3].isValid = true;
-                    rules[4].isValid = true;
+                    rules.Where(x => x.isValid).ToList().ForEach(x => x.isValid = true);
                     numValid = rules.Count(x => x.isValid);
                     break;
                 default:
                     Logger.Warn($"Item {item.Type} was passed into familiarGamble() [line: 271 | SCP1162/EventHandler.cs]");
                     break;
             }
-            
+            player.SendHint(string.Format(rules[_rng.Next(numValid)].hint, keycardName));
         }
 
-        private bool ColaCheck(Player player)
+        public bool ColaCheck(Player player)
         {
-            if(player.Inventory.UserInventory.Items.ContainsValue(ItemBase.))
+            InventoryItemLoader.TryGetItem(ItemType.SCP207, out ItemBase? HasCola);
+            InventoryItemLoader.TryGetItem(ItemType.AntiSCP207, out ItemBase? HasAntiCola);
+            if (player.Inventory.UserInventory.Items.ContainsValue(HasCola) || player.Inventory.UserInventory.Items.ContainsValue(HasAntiCola))
+            {
+                return true;
+            }
+            return false;
         }
     }
 }
